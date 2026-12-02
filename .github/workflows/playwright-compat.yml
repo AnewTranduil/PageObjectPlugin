@@ -25,11 +25,11 @@ jobs:
           echo "Latest Playwright version: $LATEST"
 
       - name: Install dependencies
-        working-directory: packages/playwright-snapshot-saver
         run: |
           npm install
-          npm install playwright@${{ steps.version.outputs.latest }} playwright-core@${{ steps.version.outputs.latest }} @playwright/test@${{ steps.version.outputs.latest }}
-          npx playwright install chromium
+          npm install -w playwright-snapshot-saver playwright@${{ steps.version.outputs.latest }} playwright-core@${{ steps.version.outputs.latest }} @playwright/test@${{ steps.version.outputs.latest }}
+          npm run build -w @pagemirror/snapshot-core
+          npx --workspace=playwright-snapshot-saver playwright install chromium
 
       - name: Run tests
         working-directory: packages/playwright-snapshot-saver

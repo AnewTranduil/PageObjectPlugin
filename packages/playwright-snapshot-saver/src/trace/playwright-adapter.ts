@@ -1,58 +1,19 @@
 /**
- * All Playwright internal imports are isolated in this file.
- * If Playwright changes internal paths between versions, only this file needs updating.
+ * All Playwright internal imports are isolated behind playwright-runtime.
+ * If Playwright changes internal paths between versions, only that file
+ * (and the storage accessors below) need updating.
  *
- * Type declarations are in playwright-internals.d.ts.
- *
- * IMPORTANT: Playwright's internal modules use build-time path aliases
- * (e.g., `@isomorphic/traceUtils`) that are not resolved at runtime.
- * We patch Node's module resolver to handle these aliases before loading.
- *
- * Verified against playwright-core internal modules:
- *  - lib/utils/isomorphic/trace/traceLoader.js (TraceLoader)
- *  - lib/utils/isomorphic/trace/snapshotRenderer.js (SnapshotRenderer)
- *  - lib/utils/isomorphic/trace/snapshotStorage.js (SnapshotStorage)
- *  - lib/server/trace/viewer/traceParser.js (ZipTraceLoaderBackend)
+ * Verified against:
+ *  - Playwright <=1.59 discrete modules under lib/utils/isomorphic/trace/*
+ *  - Playwright >=1.60 bundled TraceLoader via lib/coreBundle.js (iso.*)
  */
 
-import Module from 'module';
-import * as path from 'path';
-import type {
-  TraceLoaderBackend,
-  TraceLoader as TraceLoaderType,
-  ActionEntry,
-} from 'playwright-core/lib/utils/isomorphic/trace/traceLoader';
-
-// ---------------------------------------------------------------------------
-// Patch Node's module resolver to handle Playwright's build-time aliases.
-// @isomorphic/* -> playwright-core/lib/utils/isomorphic/*
-// ---------------------------------------------------------------------------
-
-const playwrightCorePath = path.dirname(require.resolve('playwright-core/package.json'));
-const isomorphicDir = path.join(playwrightCorePath, 'lib', 'utils', 'isomorphic');
-
-const originalResolveFilename = (Module as any)._resolveFilename;
-(Module as any)._resolveFilename = function (
-  request: string,
-  parent: any,
-  isMain: boolean,
-  options: any,
-) {
-  if (request.startsWith('@isomorphic/')) {
-    const moduleName = request.slice('@isomorphic/'.length);
-    request = path.join(isomorphicDir, moduleName);
-  }
-  return originalResolveFilename.call(this, request, parent, isMain, options);
-};
-
-// ---------------------------------------------------------------------------
-// Now we can safely require the internal TraceLoader.
-// ---------------------------------------------------------------------------
-
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { TraceLoader } = require(
-  path.join(playwrightCorePath, 'lib', 'utils', 'isomorphic', 'trace', 'traceLoader'),
-) as { TraceLoader: new () => TraceLoaderType };
+import {
+  TraceLoader,
+  playwrightRuntime,
+  type TraceLoaderBackend,
+  type TraceLoaderLike,
+} from './playwright-runtime';
 
 // -- Public types -------------------------------------------------------------
 
@@ -77,15 +38,35 @@ export interface TraceSnapshotMarker {
   afterSnapshot: string | undefined;
 }
 
-// -- Internal types for raw snapshot data ------------------------------------
+// -- Internal types for raw snapshot data -------------------------------------
 
 interface RawSnapshot {
   callId: string;
-  snapshotName: string;
+  /** Legacy name (`after@call@8`). Absent on Playwright >=1.60 — use phase+callId. */
+  snapshotName?: string;
+  /** Playwright >=1.60 snapshot phase (`before` | `after` | `action`). */
+  phase?: string;
   pageId: string;
   frameId: string;
   timestamp: number;
+  wallTime?: number;
+}
+
+interface ActionEntry {
+  callId: string;
+  title?: string;
+  apiName?: string;
+  wallTime?: number;
+  startTime: number;
+  afterSnapshot?: string;
+  pageId?: string;
+}
+
+interface ContextEntry {
   wallTime: number;
+  startTime: number;
+  actions: ActionEntry[];
+  pages?: Array<{ pageId: string }>;
 }
 
 // -- Constants ----------------------------------------------------------------
@@ -94,113 +75,144 @@ const MARKER_REGEX = /^\[snapshot:([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\]$/;
 
 // -- Functions ----------------------------------------------------------------
 
-/**
- * Returns the title/label from an action entry.
- * In trace format v8+, `apiName` was renamed to `title`.
- * We check both for backwards compatibility.
- */
 function actionTitle(action: ActionEntry): string {
   return action.title ?? action.apiName ?? '';
 }
 
 /**
- * Extract the page-level key from the storage's _frameSnapshots map.
- * In current Playwright, snapshots are indexed by frame/page IDs like
- * "page@abc123" and "frame@def456". We prefer the page@ key.
+ * Resolve a page id from SnapshotStorage.
+ * Legacy storage indexes snapshots under both frameId and pageId keys in
+ * `_frameSnapshots`. Bundled storage only keys by frameId in
+ * `_snapshotsByFrameId`, so we read pageId off the snapshots / context.
  */
-function findPageId(storage: any): string | undefined {
-  const frameSnapshots = storage._frameSnapshots;
-  if (!(frameSnapshots instanceof Map)) return undefined;
-  const keys = [...frameSnapshots.keys()] as string[];
-  return keys.find(k => k.startsWith('page@')) ?? keys[0];
-}
+function findPageId(storage: any, loader: TraceLoaderLike): string | undefined {
+  const frameSnapshots = storage?._frameSnapshots;
+  if (frameSnapshots instanceof Map) {
+    const keys = [...frameSnapshots.keys()] as string[];
+    return keys.find((k) => k.startsWith('page@')) ?? keys[0];
+  }
 
-/**
- * Get all raw snapshots from storage for a given pageId.
- */
-function getRawSnapshots(storage: any, pageId: string): RawSnapshot[] {
-  const frameSnapshots = storage._frameSnapshots;
-  if (!(frameSnapshots instanceof Map)) return [];
-  const frames = frameSnapshots.get(pageId);
-  if (!frames) return [];
-  return (frames.raw ?? []) as RawSnapshot[];
-}
-
-/**
- * Find the closest `after@` snapshot to a given timestamp.
- * Returns the snapshotName or undefined if none found.
- *
- * Strategy: find the `after@` snapshot whose timestamp is closest to
- * (and preferably >= ) the marker timestamp.
- */
-function findClosestAfterSnapshot(
-  rawSnapshots: RawSnapshot[],
-  markerTimestamp: number,
-): string | undefined {
-  const afterSnaps = rawSnapshots.filter(s => s.snapshotName.startsWith('after@'));
-  if (afterSnaps.length === 0) return undefined;
-
-  let closest = afterSnaps[0];
-  let closestDist = Math.abs(closest.timestamp - markerTimestamp);
-
-  for (const snap of afterSnaps) {
-    const dist = Math.abs(snap.timestamp - markerTimestamp);
-    if (dist < closestDist) {
-      closest = snap;
-      closestDist = dist;
+  const byFrame = storage?._snapshotsByFrameId;
+  if (byFrame instanceof Map) {
+    for (const snaps of byFrame.values() as Iterable<RawSnapshot[]>) {
+      const main = snaps.find((s) => (s as any).isMainFrame) ?? snaps[0];
+      if (main?.pageId) return main.pageId;
     }
   }
 
-  return closest.snapshotName;
+  for (const context of loader.contextEntries as ContextEntry[]) {
+    const pageId = context.pages?.[0]?.pageId;
+    if (pageId) return pageId;
+  }
+  return undefined;
+}
+
+function getRawSnapshots(storage: any, pageId: string): RawSnapshot[] {
+  const frameSnapshots = storage?._frameSnapshots;
+  if (frameSnapshots instanceof Map) {
+    const frames = frameSnapshots.get(pageId);
+    if (!frames) return [];
+    return (frames.raw ?? []) as RawSnapshot[];
+  }
+
+  const byFrame = storage?._snapshotsByFrameId;
+  if (byFrame instanceof Map) {
+    const out: RawSnapshot[] = [];
+    for (const snaps of byFrame.values() as Iterable<RawSnapshot[]>) {
+      for (const snap of snaps) {
+        if (snap.pageId === pageId || snap.frameId === pageId) out.push(snap);
+      }
+    }
+    return out;
+  }
+  return [];
+}
+
+function snapshotRefName(snap: RawSnapshot): string | undefined {
+  if (snap.snapshotName) return snap.snapshotName;
+  if (snap.phase && snap.callId) return `${snap.phase}@${snap.callId}`;
+  return undefined;
+}
+
+function isAfterSnapshot(snap: RawSnapshot): boolean {
+  if (snap.phase === 'after') return true;
+  return !!snap.snapshotName?.startsWith('after@');
+}
+
+function findClosestAfterSnapshot(
+  rawSnapshots: RawSnapshot[],
+  /** Monotonic timestamp (action.startTime), NOT wall-clock. */
+  markerMonotonicTime: number,
+): string | undefined {
+  const afterSnaps = rawSnapshots.filter(isAfterSnapshot);
+  if (afterSnaps.length === 0) return undefined;
+
+  // Prefer the latest after-phase snapshot at or before the marker — that is
+  // the DOM state when the test.step ran. Fall back to absolute closest only
+  // when every after snapshot is in the future (e.g. sparse mock traces).
+  const atOrBefore = afterSnaps.filter((s) => s.timestamp <= markerMonotonicTime);
+  const pool = atOrBefore.length > 0 ? atOrBefore : afterSnaps;
+
+  let closest = pool[0];
+  for (const snap of pool) {
+    if (atOrBefore.length > 0) {
+      if (snap.timestamp >= closest.timestamp) closest = snap;
+    } else {
+      if (
+        Math.abs(snap.timestamp - markerMonotonicTime) <
+        Math.abs(closest.timestamp - markerMonotonicTime)
+      ) {
+        closest = snap;
+      }
+    }
+  }
+
+  return snapshotRefName(closest);
 }
 
 /**
  * Load a trace from a backend and find all snapshot markers.
- *
- * Snapshot markers are created by `snapshot({ page, state })` which calls
- * `test.step('[snapshot:page/state]', ...)`. This produces a trace action
- * whose title matches the `[snapshot:...]` pattern.
- *
- * Since `test.step` actions don't carry `afterSnapshot` or `pageId` in
- * current Playwright versions, we resolve these by:
- * 1. Looking up the page ID from the storage's internal _frameSnapshots map
- * 2. Finding the closest `after@` snapshot by timestamp
  */
 export async function loadTraceMarkers(backend: TraceLoaderBackend): Promise<{
   markers: TraceSnapshotMarker[];
-  loader: TraceLoaderType;
+  loader: TraceLoaderLike;
 }> {
   const loader = new TraceLoader();
-  await loader.load(backend, () => undefined);
+  await playwrightRuntime.loadTrace(loader, backend);
 
   const storage = loader.storage();
-  const resolvedPageId = findPageId(storage);
+  const resolvedPageId = findPageId(storage, loader);
   const rawSnapshots = resolvedPageId ? getRawSnapshots(storage, resolvedPageId) : [];
 
   const markers: TraceSnapshotMarker[] = [];
 
-  for (const context of loader.contextEntries) {
+  for (const context of loader.contextEntries as ContextEntry[]) {
     for (const action of context.actions) {
       const title = actionTitle(action);
       const match = MARKER_REGEX.exec(title);
       if (!match) continue;
 
-      // action.wallTime is often 0/undefined for test.step actions.
-      // Compute real wall-clock time from the context's timing offset.
-      const markerTimestamp = (action.wallTime && action.wallTime > 1e10)
-        ? action.wallTime
-        : context.wallTime + (action.startTime - context.startTime);
+      const markerTimestamp =
+        action.wallTime && action.wallTime > 1e10
+          ? action.wallTime
+          : context.wallTime + (action.startTime - context.startTime);
 
-      // Try action's own fields first (older Playwright versions)
       let afterSnapshot = action.afterSnapshot;
       let pageId = action.pageId;
 
-      // Resolve from storage if not available on the action
       if (!pageId) {
         pageId = resolvedPageId ?? '';
       }
+      // Playwright >=1.60 no longer copies `afterSnapshot` onto ActionEntry and
+      // stores snapshots as {callId, phase} instead of snapshotName. Match the
+      // closest after-phase snapshot by monotonic action.startTime.
       if (!afterSnapshot && rawSnapshots.length > 0) {
-        afterSnapshot = findClosestAfterSnapshot(rawSnapshots, markerTimestamp);
+        afterSnapshot = findClosestAfterSnapshot(rawSnapshots, action.startTime);
+      }
+      if (!afterSnapshot) {
+        const fromSnapshots = (action as ActionEntry & { snapshots?: string[] }).snapshots
+          ?.find((s) => typeof s === 'string' && s.startsWith('after@'));
+        if (fromSnapshots) afterSnapshot = fromSnapshots;
       }
 
       markers.push({
@@ -221,4 +233,4 @@ export async function loadTraceMarkers(backend: TraceLoaderBackend): Promise<{
 // -- Re-exports ---------------------------------------------------------------
 
 export { TraceLoader };
-export type { TraceLoaderBackend, TraceLoaderType };
+export type { TraceLoaderBackend, TraceLoaderLike as TraceLoaderType };
