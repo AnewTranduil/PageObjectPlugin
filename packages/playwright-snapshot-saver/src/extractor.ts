@@ -98,7 +98,7 @@ async function processTraceZips(
   const driver = { name: 'playwright', version: getPlaywrightVersion() };
 
   for (const zipPath of zipPaths) {
-    const { backend: zipBackend, cleanup } = createBackendFromZip(zipPath);
+    const { backend: zipBackend, cleanup } = await createBackendFromZip(zipPath);
     try {
       const { markers, loader } = await loadTraceMarkers(zipBackend);
 

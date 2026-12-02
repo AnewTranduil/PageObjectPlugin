@@ -131,8 +131,19 @@ type ReportJson = {
  */
 async function readEntryFromZipBuffer(buffer: Buffer, entryName: string): Promise<string> {
   const playwrightCorePath = path.dirname(require.resolve('playwright-core/package.json'));
+  // Playwright <=1.59: lib/zipBundle; >=1.60: lib/utilsBundle (zipBundle removed).
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { yauzl } = require(path.join(playwrightCorePath, 'lib', 'zipBundle'));
+  let yauzl: any;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    yauzl = require(path.join(playwrightCorePath, 'lib', 'utilsBundle')).yauzl;
+  } catch {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    yauzl = require(path.join(playwrightCorePath, 'lib', 'zipBundle')).yauzl;
+  }
+  if (!yauzl) {
+    throw new Error('playwright-core yauzl is unavailable (checked utilsBundle and zipBundle)');
+  }
 
   return new Promise<string>((resolve, reject) => {
     yauzl.fromBuffer(buffer, { lazyEntries: true }, (err: Error | null, zipFile: any) => {

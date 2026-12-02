@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import type { TraceLoaderBackend } from 'playwright-core/lib/utils/isomorphic/trace/traceLoader';
+import type { TraceLoaderBackend } from '../src/trace/playwright-runtime';
 import {
   loadTraceMarkers,
   TraceLoader,
@@ -143,6 +143,25 @@ test.describe('playwright-adapter', () => {
         endTime: 400,
         afterSnapshot: 'after@call-2',
       }),
+      // Frame snapshot so Playwright >=1.60 storage can resolve after@call-2
+      // via phase/callId (snapshotName may be omitted on newer runtimes).
+      JSON.stringify({
+        type: 'frame-snapshot',
+        snapshot: {
+          callId: 'call-2',
+          snapshotName: 'after@call-2',
+          phase: 'after',
+          pageId: 'page-1',
+          frameId: 'frame-1',
+          frameUrl: 'http://localhost/',
+          html: ['HTML', {}, ['BODY', {}]],
+          viewport: { width: 1280, height: 720 },
+          timestamp: 350,
+          wallTime: 1350,
+          resourceOverrides: [],
+          isMainFrame: true,
+        },
+      }),
       // Another snapshot marker
       JSON.stringify({
         type: 'before',
@@ -162,6 +181,23 @@ test.describe('playwright-adapter', () => {
         callId: 'call-3',
         endTime: 600,
         afterSnapshot: 'after@call-3',
+      }),
+      JSON.stringify({
+        type: 'frame-snapshot',
+        snapshot: {
+          callId: 'call-3',
+          snapshotName: 'after@call-3',
+          phase: 'after',
+          pageId: 'page-1',
+          frameId: 'frame-1',
+          frameUrl: 'http://localhost/',
+          html: ['HTML', {}, ['BODY', {}]],
+          viewport: { width: 1280, height: 720 },
+          timestamp: 490,
+          wallTime: 1490,
+          resourceOverrides: [],
+          isMainFrame: true,
+        },
       }),
     ].join('\n');
 

@@ -38,7 +38,7 @@ test.describe('trace fixtures - adapter', () => {
   test.beforeEach(requireFixtures);
 
   test('sample-trace.zip contains exactly 2 snapshot markers', async () => {
-    const { backend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { markers } = await loadTraceMarkers(backend);
       expect(markers).toHaveLength(2);
@@ -48,7 +48,7 @@ test.describe('trace fixtures - adapter', () => {
   });
 
   test('markers have correct page and state', async () => {
-    const { backend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { markers } = await loadTraceMarkers(backend);
 
@@ -68,7 +68,7 @@ test.describe('trace fixtures - adapter', () => {
   });
 
   test('markers have afterSnapshot set', async () => {
-    const { backend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { markers } = await loadTraceMarkers(backend);
       for (const marker of markers) {
@@ -80,7 +80,7 @@ test.describe('trace fixtures - adapter', () => {
   });
 
   test('markers have valid timestamps and pageId', async () => {
-    const { backend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { markers } = await loadTraceMarkers(backend);
       for (const marker of markers) {
@@ -94,7 +94,7 @@ test.describe('trace fixtures - adapter', () => {
   });
 
   test('can render snapshot HTML at each marker', async () => {
-    const { backend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { markers, loader } = await loadTraceMarkers(backend);
       const coreBackend = new PlaywrightTraceBackend(loader);
@@ -111,7 +111,7 @@ test.describe('trace fixtures - adapter', () => {
   });
 
   test('login/main snapshot contains the login form', async () => {
-    const { backend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { markers, loader } = await loadTraceMarkers(backend);
       const mainMarker = markers.find(m => m.state === 'main')!;
@@ -125,7 +125,7 @@ test.describe('trace fixtures - adapter', () => {
   });
 
   test('no-markers-trace.zip has zero snapshot markers', async () => {
-    const { backend, cleanup } = createBackendFromZip(NO_MARKERS_TRACE);
+    const { backend, cleanup } = await createBackendFromZip(NO_MARKERS_TRACE);
     try {
       const { markers } = await loadTraceMarkers(backend);
       expect(markers).toHaveLength(0);

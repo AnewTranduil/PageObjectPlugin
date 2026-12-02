@@ -22,7 +22,7 @@ test.describe('PlaywrightTraceBackend contract', () => {
   test.beforeEach(requireFixture);
 
   test('getFrameSnapshots returns core-shaped FrameSnapshot objects', async () => {
-    const { backend: zipBackend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend: zipBackend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { markers, loader } = await loadTraceMarkers(zipBackend);
       const coreBackend = new PlaywrightTraceBackend(loader);
@@ -46,7 +46,7 @@ test.describe('PlaywrightTraceBackend contract', () => {
   });
 
   test('getFrameSnapshots returns [] for unknown pageId', async () => {
-    const { backend: zipBackend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend: zipBackend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { loader } = await loadTraceMarkers(zipBackend);
       const coreBackend = new PlaywrightTraceBackend(loader);
@@ -57,7 +57,7 @@ test.describe('PlaywrightTraceBackend contract', () => {
   });
 
   test('getResources flattens all resources with core-shaped fields', async () => {
-    const { backend: zipBackend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend: zipBackend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { loader } = await loadTraceMarkers(zipBackend);
       const coreBackend = new PlaywrightTraceBackend(loader);
@@ -81,7 +81,7 @@ test.describe('PlaywrightTraceBackend contract', () => {
   });
 
   test('readResource returns Uint8Array bytes for a known sha1', async () => {
-    const { backend: zipBackend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend: zipBackend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { loader } = await loadTraceMarkers(zipBackend);
       const coreBackend = new PlaywrightTraceBackend(loader);
@@ -97,7 +97,7 @@ test.describe('PlaywrightTraceBackend contract', () => {
   });
 
   test('readResource returns undefined for an unknown sha1', async () => {
-    const { backend: zipBackend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend: zipBackend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { loader } = await loadTraceMarkers(zipBackend);
       const coreBackend = new PlaywrightTraceBackend(loader);
@@ -109,7 +109,7 @@ test.describe('PlaywrightTraceBackend contract', () => {
   });
 
   test('getScreencastFrames returns core-shaped ScreencastFrame entries (possibly empty)', async () => {
-    const { backend: zipBackend, cleanup } = createBackendFromZip(SAMPLE_TRACE);
+    const { backend: zipBackend, cleanup } = await createBackendFromZip(SAMPLE_TRACE);
     try {
       const { markers, loader } = await loadTraceMarkers(zipBackend);
       const coreBackend = new PlaywrightTraceBackend(loader);

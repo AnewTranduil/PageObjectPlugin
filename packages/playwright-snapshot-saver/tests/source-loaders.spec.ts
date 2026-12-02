@@ -150,13 +150,13 @@ test.describe('directory-source', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('zip-source', () => {
-  test('createBackendFromZip throws when ZIP file does not exist', () => {
-    expect(() => createBackendFromZip('/definitely/does/not/exist.zip')).toThrow(
+  test('createBackendFromZip throws when ZIP file does not exist', async () => {
+    await expect(createBackendFromZip('/definitely/does/not/exist.zip')).rejects.toThrow(
       'Trace file not found',
     );
   });
 
-  test('createBackendFromZip returns a backend and a cleanup function', () => {
+  test('createBackendFromZip returns a backend and a cleanup function', async () => {
     // We need a real ZIP file on disk. Use the trace ZIP produced by the
     // snapshot-saver integration tests if available, otherwise create a
     // minimal stub ZIP (PK header only — enough for the constructor to run).
@@ -175,8 +175,8 @@ test.describe('zip-source', () => {
       ]);
       fs.writeFileSync(zipPath, emptyZip);
 
-      // The backend is created synchronously (no ZIP parsing at construction time)
-      const { backend, cleanup } = createBackendFromZip(zipPath);
+      // The backend is created asynchronously on Playwright >=1.60 (extractTrace).
+      const { backend, cleanup } = await createBackendFromZip(zipPath);
 
       expect(backend).toBeDefined();
       expect(typeof backend.entryNames).toBe('function');
@@ -220,7 +220,7 @@ test.describe('zip-source', () => {
       return;
     }
 
-    const { backend, cleanup } = createBackendFromZip(traceZip);
+    const { backend, cleanup } = await createBackendFromZip(traceZip);
     try {
       const entries = await backend.entryNames();
       expect(Array.isArray(entries)).toBe(true);
