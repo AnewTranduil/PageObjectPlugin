@@ -119,5 +119,5 @@ initial/
 
 - Bundle spec: [`docs/snapshot-bundle-spec.md`](snapshot-bundle-spec.md)
 - Core package: [`packages/snapshot-core/`](../packages/snapshot-core/)
-- Plugin loader: `SnapshotBundle.kt` — `isSupportedVersion()` method
-- Manifest builder: `packages/snapshot-core/src/manifest.ts` — `MANIFEST_VERSION` constant
+- Plugin loader: `SnapshotBundle.kt` — `SUPPORTED_BUNDLE_VERSION` constant, enforced in `SnapshotBundle.load()` which returns a `BundleLoadResult` rejection for any other declared version
+- Manifest builder: `packages/snapshot-core/src/manifest.ts` + `packages/snapshot-core/src/types.ts` — `MANIFEST_VERSION` constant
